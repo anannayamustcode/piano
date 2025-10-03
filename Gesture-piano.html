@@ -1,0 +1,476 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <title>Camera Piano – Mirrored + Fixed Mapping</title>
+  <style>
+    html, body { height: 100%; margin: 0; overflow: hidden; background: #000; }
+    /* Mirrored video (selfie view) */
+    #videoElement {
+      position: absolute;
+      top: 0;
+      left: 0;
+      width: 100vw;
+      height: 100vh;
+      object-fit: cover;
+      transform: scaleX(-1);   /* mirror */
+      z-index: 1;
+    }
+
+    /* Piano overlay */
+    #piano {
+      position: absolute;
+      bottom: 20%;
+      left: 50%;
+      transform: translateX(-50%);
+      opacity: 0.75;
+      z-index: 2;
+      user-select: none;
+    }
+    .piano-container {
+      position: relative;
+      display: flex;
+    }
+    .key {
+      width: 80px;
+      height: 210px;
+      border: 1px solid #222;
+      background: white;
+      display: flex;
+      justify-content: center;
+      align-items: flex-end;
+      font-weight: bold;
+      margin: 0 4px;
+      box-shadow: 0 4px 8px rgba(0,0,0,0.25);
+      position: relative;
+      cursor: pointer;
+    }
+    .key.white.active {
+      background: #d1d1d1;
+      transform: translateY(6px);
+      transition: transform 60ms, background 60ms;
+    }
+    .key.black {
+      width: 50px;
+      height: 130px;
+      background: #222;
+      color: white;
+      position: absolute;
+      z-index: 3;
+      margin: 0;
+      border: 1px solid #000;
+    }
+    .key.black.active {
+      background: #555;
+      transform: translateY(4px);
+      transition: transform 60ms, background 60ms;
+    }
+
+    /* fingertip debug marker */
+    .pointer {
+      position: absolute;
+      width: 16px;
+      height: 16px;
+      border-radius: 50%;
+      background: rgba(255, 0, 0, 0.85);
+      transform: translate(-50%, -50%);
+      pointer-events: none;
+      z-index: 3;
+      display: none;
+    }
+
+    /* small info & audio button */
+    #ui {
+      position: absolute;
+      top: 10px;
+      left: 10px;
+      z-index: 4;
+      color: white;
+      font-family: Arial, sans-serif;
+      display: flex;
+      gap: 8px;
+      align-items: center;
+    }
+    #startBtn {
+      padding: 8px 12px;
+      background: #1e90ff;
+      color: white;
+      border: none;
+      border-radius: 6px;
+      cursor: pointer;
+    }
+    #coords {
+      font-size: 13px;
+      opacity: 0.9;
+      background: rgba(0,0,0,0.4);
+      padding: 6px 8px;
+      border-radius: 6px;
+    }
+    
+    /* Audio controls panel */
+    #audioControls {
+      position: absolute;
+      top: 10px;
+      right: 10px;
+      z-index: 4;
+      background: rgba(0,0,0,0.7);
+      padding: 12px;
+      border-radius: 8px;
+      color: white;
+      font-family: Arial, sans-serif;
+      font-size: 12px;
+      min-width: 200px;
+    }
+    #audioControls label {
+      display: block;
+      margin: 8px 0 4px 0;
+    }
+    #audioControls input[type="range"] {
+      width: 100%;
+    }
+    #audioControls select {
+      width: 100%;
+      padding: 4px;
+      margin-top: 4px;
+    }
+  </style>
+</head>
+<body>
+  <video id="videoElement" autoplay muted playsinline></video>
+
+  <div id="piano">
+    <div class="piano-container">
+      <div class="key white" data-note="C4" data-key="a">C</div>
+      <div class="key black" data-note="C#4" data-key="w" style="left: 68px;">C#</div>
+      <div class="key white" data-note="D4" data-key="s">D</div>
+      <div class="key black" data-note="D#4" data-key="e" style="left: 152px;">D#</div>
+      <div class="key white" data-note="E4" data-key="d">E</div>
+      <div class="key white" data-note="F4" data-key="f">F</div>
+      <div class="key black" data-note="F#4" data-key="t" style="left: 320px;">F#</div>
+      <div class="key white" data-note="G4" data-key="g">G</div>
+      <div class="key black" data-note="G#4" data-key="y" style="left: 404px;">G#</div>
+      <div class="key white" data-note="A4" data-key="h">A</div>
+      <div class="key black" data-note="A#4" data-key="u" style="left: 488px;">A#</div>
+      <div class="key white" data-note="B4" data-key="j">B</div>
+    </div>
+  </div>
+
+  <div id="pointers"></div>
+
+  <div id="ui">
+    <button id="startBtn">Enable audio</button>
+    <div id="coords">Hands: 0</div>
+  </div>
+
+  <div id="audioControls">
+    <div><strong>Audio Controls</strong></div>
+    <label>Instrument:
+      <select id="instrument">
+        <option value="piano">Piano</option>
+        <option value="synth">Synth</option>
+        <option value="electric">Electric Piano</option>
+      </select>
+    </label>
+    <label>Attack: <span id="attackVal">0.02</span>s
+      <input type="range" id="attack" min="0.001" max="0.2" step="0.001" value="0.02">
+    </label>
+    <label>Decay: <span id="decayVal">0.2</span>s
+      <input type="range" id="decay" min="0.05" max="1" step="0.05" value="0.2">
+    </label>
+    <label>Sustain: <span id="sustainVal">0.5</span>
+      <input type="range" id="sustain" min="0" max="1" step="0.05" value="0.5">
+    </label>
+    <label>Release: <span id="releaseVal">1</span>s
+      <input type="range" id="release" min="0.1" max="3" step="0.1" value="1">
+    </label>
+    <label>Reverb: <span id="reverbVal">0.3</span>
+      <input type="range" id="reverbMix" min="0" max="1" step="0.05" value="0.3">
+    </label>
+    <label>Volume: <span id="volumeVal">-8</span>dB
+      <input type="range" id="volume" min="-30" max="0" step="1" value="-8">
+    </label>
+  </div>
+
+  <!-- Tone.js -->
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/tone/14.8.39/Tone.js"></script>
+
+  <!-- MediaPipe Hands -->
+  <script src="https://cdn.jsdelivr.net/npm/@mediapipe/camera_utils/camera_utils.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/@mediapipe/hands/hands.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/@mediapipe/drawing_utils/drawing_utils.js"></script>
+
+  <script>
+    // --- Audio setup (Tone) with lower latency ---
+    Tone.context.latencyHint = 'interactive';
+    Tone.context.lookAhead = 0.01;
+
+    // Instrument configurations
+    const instruments = {
+      piano: {
+        oscillator: { type: 'sine' },
+        envelope: { attack: 0.02, decay: 0.2, sustain: 0.5, release: 1 }
+      },
+      synth: {
+        oscillator: { type: 'triangle' },
+        envelope: { attack: 0.02, decay: 0.2, sustain: 0.5, release: 1 }
+      },
+      electric: {
+        oscillator: { type: 'square' },
+        envelope: { attack: 0.005, decay: 0.3, sustain: 0.4, release: 0.8 }
+      }
+    };
+
+    let currentInstrument = 'piano';
+    const synth = new Tone.PolySynth(Tone.Synth, {
+      ...instruments[currentInstrument],
+      volume: -8,
+      maxPolyphony: 12
+    }).toDestination();
+    
+    const reverb = new Tone.Reverb({ decay: 2, wet: 0.3 }).toDestination();
+    synth.connect(reverb);
+
+    // Audio controls
+    document.getElementById('instrument').addEventListener('change', (e) => {
+      currentInstrument = e.target.value;
+      synth.set(instruments[currentInstrument]);
+    });
+
+    document.getElementById('attack').addEventListener('input', (e) => {
+      const val = parseFloat(e.target.value);
+      synth.set({ envelope: { attack: val } });
+      document.getElementById('attackVal').textContent = val.toFixed(3);
+    });
+
+    document.getElementById('decay').addEventListener('input', (e) => {
+      const val = parseFloat(e.target.value);
+      synth.set({ envelope: { decay: val } });
+      document.getElementById('decayVal').textContent = val.toFixed(2);
+    });
+
+    document.getElementById('sustain').addEventListener('input', (e) => {
+      const val = parseFloat(e.target.value);
+      synth.set({ envelope: { sustain: val } });
+      document.getElementById('sustainVal').textContent = val.toFixed(2);
+    });
+
+    document.getElementById('release').addEventListener('input', (e) => {
+      const val = parseFloat(e.target.value);
+      synth.set({ envelope: { release: val } });
+      document.getElementById('releaseVal').textContent = val.toFixed(1);
+    });
+
+    document.getElementById('reverbMix').addEventListener('input', (e) => {
+      const val = parseFloat(e.target.value);
+      reverb.wet.value = val;
+      document.getElementById('reverbVal').textContent = val.toFixed(2);
+    });
+
+    document.getElementById('volume').addEventListener('input', (e) => {
+      const val = parseInt(e.target.value);
+      synth.volume.value = val;
+      document.getElementById('volumeVal').textContent = val;
+    });
+
+    const startBtn = document.getElementById('startBtn');
+    startBtn.addEventListener('click', async () => {
+      await Tone.start();
+      startBtn.style.display = 'none';
+      console.log('Audio enabled');
+    });
+
+    // --- Video setup ---
+    const videoElement = document.getElementById('videoElement');
+    navigator.mediaDevices.getUserMedia({ video: { width: 1280, height: 720 } })
+      .then(stream => {
+        videoElement.srcObject = stream;
+        videoElement.play();
+      })
+      .catch(err => console.error('Camera error:', err));
+
+    // --- MediaPipe Hands setup ---
+    const hands = new Hands({
+      locateFile: file => `https://cdn.jsdelivr.net/npm/@mediapipe/hands/${file}`
+    });
+
+    hands.setOptions({
+      maxNumHands: 2,  // Track both hands
+      modelComplexity: 1,
+      minDetectionConfidence: 0.65,
+      minTrackingConfidence: 0.7
+    });
+
+    hands.onResults(onResults);
+
+    const camera = new Camera(videoElement, {
+      onFrame: async () => {
+        await hands.send({ image: videoElement });
+      },
+      width: 1280,
+      height: 720
+    });
+    camera.start();
+
+    // --- Piano interaction logic ---
+    const keys = document.querySelectorAll('.key');
+    const pointersContainer = document.getElementById('pointers');
+    const coords = document.getElementById('coords');
+    const activeFingers = new Map(); // Track which finger is pressing which key
+    const keyboardActive = new Set(); // Track keyboard presses
+    
+    // Smoothing for finger positions
+    const smoothingFactor = 0.6;
+    const fingerPositions = new Map();
+
+    // Fingertip indices for all 5 fingers
+    const fingerTips = [4, 8, 12, 16, 20]; // Thumb, Index, Middle, Ring, Pinky
+
+    // Keyboard and mouse controls
+    keys.forEach(key => {
+      // Mouse click
+      key.addEventListener('mousedown', () => {
+        key.classList.add('active');
+        synth.triggerAttackRelease(key.dataset.note, '4n');
+      });
+      
+      key.addEventListener('mouseup', () => {
+        key.classList.remove('active');
+      });
+      
+      key.addEventListener('mouseleave', () => {
+        key.classList.remove('active');
+      });
+    });
+
+    // Keyboard mapping
+    document.addEventListener('keydown', (e) => {
+      const keyPressed = e.key.toLowerCase();
+      if (keyboardActive.has(keyPressed)) return; // Prevent repeat
+      
+      keys.forEach(key => {
+        if (key.dataset.key === keyPressed) {
+          keyboardActive.add(keyPressed);
+          key.classList.add('active');
+          synth.triggerAttackRelease(key.dataset.note, '4n');
+        }
+      });
+    });
+
+    document.addEventListener('keyup', (e) => {
+      const keyPressed = e.key.toLowerCase();
+      keyboardActive.delete(keyPressed);
+      
+      keys.forEach(key => {
+        if (key.dataset.key === keyPressed) {
+          key.classList.remove('active');
+        }
+      });
+    });
+
+    function smoothPosition(fingerId, x, y) {
+      if (!fingerPositions.has(fingerId)) {
+        fingerPositions.set(fingerId, { x, y });
+        return { x, y };
+      }
+      const prev = fingerPositions.get(fingerId);
+      const smoothX = prev.x * smoothingFactor + x * (1 - smoothingFactor);
+      const smoothY = prev.y * smoothingFactor + y * (1 - smoothingFactor);
+      fingerPositions.set(fingerId, { x: smoothX, y: smoothY });
+      return { x: smoothX, y: smoothY };
+    }
+
+    function onResults(results) {
+      // Clear all pointers
+      pointersContainer.innerHTML = '';
+      
+      // No hands detected -> clear state
+      if (!results.multiHandLandmarks || results.multiHandLandmarks.length === 0) {
+        activeFingers.forEach((key, fingerId) => {
+          key.classList.remove('active');
+        });
+        activeFingers.clear();
+        fingerPositions.clear();
+        coords.textContent = 'Hands: 0';
+        return;
+      }
+
+      coords.textContent = `Hands: ${results.multiHandLandmarks.length}`;
+      const videoRect = videoElement.getBoundingClientRect();
+      const currentActiveFingers = new Set();
+
+      // Process each hand
+      results.multiHandLandmarks.forEach((handLandmarks, handIndex) => {
+        // Check all fingertips
+        fingerTips.forEach((tipIndex, fingerNum) => {
+          const landmark = handLandmarks[tipIndex];
+          const fingerId = `hand${handIndex}_finger${fingerNum}`;
+
+          // Mirror X coordinate and map to screen
+          const rawX = videoRect.left + (1 - landmark.x) * videoRect.width;
+          const rawY = videoRect.top + landmark.y * videoRect.height;
+
+          // Apply smoothing
+          const { x, y } = smoothPosition(fingerId, rawX, rawY);
+
+          // Gesture detection: only play if finger is extended and close to camera (z < -0.05)
+          const isExtended = landmark.z < -0.05;
+          
+          if (!isExtended) {
+            // Finger not extended, skip
+            if (activeFingers.has(fingerId)) {
+              activeFingers.get(fingerId).classList.remove('active');
+              activeFingers.delete(fingerId);
+            }
+            return;
+          }
+
+          // Create pointer for this finger
+          const pointer = document.createElement('div');
+          pointer.className = 'pointer';
+          pointer.style.left = `${x}px`;
+          pointer.style.top = `${y}px`;
+          pointer.style.display = 'block';
+          pointer.style.background = handIndex === 0 ? 'rgba(255, 0, 0, 0.85)' : 'rgba(0, 0, 255, 0.85)';
+          pointersContainer.appendChild(pointer);
+
+          // Check if finger hits any key (black keys first)
+          const sortedKeys = Array.from(keys).sort((a, b) => {
+            const aIsBlack = a.classList.contains('black');
+            const bIsBlack = b.classList.contains('black');
+            return bIsBlack - aIsBlack;
+          });
+
+          for (const key of sortedKeys) {
+            const rect = key.getBoundingClientRect();
+            if (x >= rect.left && x <= rect.right && y >= rect.top && y <= rect.bottom) {
+              currentActiveFingers.add(fingerId);
+              
+              // New key press
+              if (!activeFingers.has(fingerId) || activeFingers.get(fingerId) !== key) {
+                if (activeFingers.has(fingerId)) {
+                  activeFingers.get(fingerId).classList.remove('active');
+                }
+                key.classList.add('active');
+                activeFingers.set(fingerId, key);
+                
+                // Calculate velocity based on z-depth (closer = louder)
+                const velocity = Math.max(0.3, Math.min(1, 1 + landmark.z * 2));
+                synth.triggerAttackRelease(key.dataset.note, '4n', undefined, velocity);
+              }
+              break;
+            }
+          }
+        });
+      });
+
+      // Release fingers that are no longer active
+      activeFingers.forEach((key, fingerId) => {
+        if (!currentActiveFingers.has(fingerId)) {
+          key.classList.remove('active');
+          activeFingers.delete(fingerId);
+        }
+      });
+    }
+  </script>
+</body>
+</html>
