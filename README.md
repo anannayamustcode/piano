@@ -1,4 +1,4 @@
-# Gesture Piano 🎹
+# Gesture Piano 
 ## Full Documentation
 Complete README: https://silly-llama-ec6eaa.netlify.app/
 
